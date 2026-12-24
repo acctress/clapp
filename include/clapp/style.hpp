@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <format>
+#include <optional>
 #include <print>
 #include <string>
 #include <string_view>
@@ -21,11 +22,12 @@ namespace clapp
 {
     //! @brief A colour and some effects.
     //! @note Can be combined with the `|` operator.
-    //! @example `( red | blue )( "error blah blah blah" )`
+    //! @example `( red | bold )( "error blah blah blah" )`, or `Style { 0xffb3d9 }( "any colour" )`
+    //! shortcut: always sends 24-bit colour, convert it to 256 colours if a terminal without it matters (older macOS Terminal)
     struct Style
     {
-        std::uint8_t colour {};
-        bool         bold { false }, dim { false }, underline { false };
+        std::optional< std::uint32_t > colour {}; //!< 0xRRGGBB
+        bool                           bold { false }, dim { false }, underline { false };
 
         friend constexpr Style operator| ( const Style a, const Style b )
         {
@@ -36,8 +38,42 @@ namespace clapp
     };
 
     inline constexpr Style plain {};
-    inline constexpr Style red { 31 }, green { 32 }, yellow { 33 }, blue { 34 }, magenta { 35 }, cyan { 36 }, grey { 90 };
-    inline constexpr Style bold { 0, true }, dim { 0, false, true }, underline { 0, false, false, true };
+    inline constexpr Style bold { {}, true }, dim { {}, false, true }, underline { {}, false, false, true };
+
+    //! reds and pinks
+    inline constexpr Style red { 0xff6b6b }, rose { 0xe8839b }, coral { 0xff7f50 }, salmon { 0xfa8072 },
+                           blush { 0xffc9d4 }, pink { 0xffb3d9 }, magenta { 0xf5a3e0 }, cherry { 0xe0526a },
+                           watermelon { 0xfc6c85 }, flamingo { 0xfc8eac }, bubblegum { 0xff85c3 }, fuchsia { 0xf26ee6 },
+                           carnation { 0xffa6c9 };
+
+    //! oranges and yellows
+    inline constexpr Style orange { 0xffb98a }, apricot { 0xfbceb1 }, peach { 0xffe5b4 }, gold { 0xd4af37 },
+                           yellow { 0xffe59a }, lemon { 0xfff67a }, cream { 0xfffdd0 }, tangerine { 0xffa142 },
+                           mango { 0xffc63f }, honey { 0xeabb66 }, papaya { 0xffab7d }, banana { 0xffe45c },
+                           vanilla { 0xf3e5ab };
+
+    //! greens
+    inline constexpr Style green { 0xa3e4a8 }, lime { 0xd0f09a }, pistachio { 0x93c572 }, sage { 0xa3bd93 },
+                           mint { 0xaaf0d1 }, seafoam { 0x8fdcc0 }, apple { 0x8ed45f }, pear { 0xdbe86b },
+                           matcha { 0x9cb349 }, olive { 0xb5b35c }, moss { 0x8a9a5b }, fern { 0x8cc98a },
+                           jade { 0x4fc794 }, eucalyptus { 0x86ac9a };
+
+    //! blues
+    inline constexpr Style teal { 0x4db3b3 }, cyan { 0x9be8ee }, aqua { 0xbdf3f0 }, sky { 0x87ceeb }, blue { 0x93b9ff },
+                           denim { 0x6d93c0 }, ice { 0xd6fffa }, turquoise { 0x40e0d0 }, azure { 0x4da6ff },
+                           cobalt { 0x5b88e0 }, ocean { 0x3fa9c0 }, steel { 0x8ba0b2 }, powder { 0xb0e0e6 };
+
+    //! purples
+    inline constexpr Style periwinkle { 0xccccff }, purple { 0xc3a1ff }, lavender { 0xe6e6fa }, lilac { 0xc8a2c8 },
+                           mauve { 0xe0b0ff }, plum { 0xdda0dd }, iris { 0x8b82e3 }, violet { 0xa866ff },
+                           amethyst { 0x9966cc }, grape { 0xa065b8 }, wisteria { 0xc9a0dc }, orchid { 0xda70d6 },
+                           thistle { 0xd8bfd8 };
+
+    //! browns and greys
+    inline constexpr Style mocha { 0xb08c6a }, sand { 0xc2b280 }, white { 0xffffff }, silver { 0xc0c0c0 },
+                           grey { 0x9e9e9e }, slate { 0x708090 }, caramel { 0xc68e17 }, clay { 0xb66a50 },
+                           cocoa { 0xa06f4c }, latte { 0xd2b392 }, pearl { 0xebe7e0 }, stone { 0xada587 },
+                           ash { 0xb2beb5 }, charcoal { 0x5f6b73 };
 
     enum class Colours
     {
@@ -119,15 +155,18 @@ namespace clapp
     inline std::string Style::operator( ) ( const std::string_view val ) const
     {
         std::string codes;
-        const auto  add = [ & ]( const int code )
+        const auto  add = [ & ]( const std::uint32_t code )
         {
             codes += ( codes.empty( ) ? "" : ";" ) + std::to_string( code );
         };
 
         if ( bold ) add( 1 );
         if ( dim ) add( 2 );
-        if ( underline ) add( 3 );
-        if ( colour ) add( colour );
+        if ( underline ) add( 4 );
+        if ( colour )
+        {
+            for ( const auto code : { 38u, 2u, *colour >> 16 & 0xff, *colour >> 8 & 0xff, *colour & 0xff } ) add( code );
+        }
         if ( codes.empty( ) || val.empty( ) ) return std::string { val };
 
         const std::string open = "\x1b[" + codes + "m";
@@ -150,9 +189,9 @@ namespace clapp
         return out;
     }
 
-    inline void clapp::set_colours( const Colours colours ) { detail::mode = colours; }
+    inline void set_colours( const Colours colours ) { detail::mode = colours; }
 
-    inline bool clapp::colours_enabled( std::FILE *stream )
+    inline bool colours_enabled( std::FILE *stream )
     {
         if ( detail::mode != Colours::Auto ) return detail::mode == Colours::Always;
         if ( !detail::env( "NO_COLOR" ).empty( ) ) return false;
@@ -160,7 +199,7 @@ namespace clapp
         return detail::env( "TERM" ) != "dumb" && detail::is_terminal( stream );
     }
 
-    inline std::string clapp::strip( std::string_view value )
+    inline std::string strip( std::string_view value )
     {
         std::string out;
         for ( std::size_t i { 0 }; i < value.size( ); ++i )
@@ -177,7 +216,7 @@ namespace clapp
         return out;
     }
 
-    inline void clapp::print_styled( std::FILE *stream, std::string_view value )
+    inline void print_styled( std::FILE *stream, std::string_view value )
     {
         if ( colours_enabled( stream ) ) std::print( stream, "{}", value );
         else
