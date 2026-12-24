@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.name }} (${{ matrix.config }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [ windows clang, windows msvc, linux gcc ]
+        config: [ Debug, Release ]
+        include:
+          - name: windows clang
+            os: windows-latest
+            configure: -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS="-Wall -Wextra"
+          - name: windows msvc
+            os: windows-latest
+            configure: -DCMAKE_CXX_FLAGS="-W4 -EHsc"
+          - name: linux gcc
+            os: ubuntu-24.04
+            configure: -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_CXX_FLAGS="-Wall -Wextra"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja and a current LLVM
+        if: matrix.name == 'windows clang'
+        run: |
+          choco install ninja --no-progress -y
+          choco upgrade llvm --no-progress -y
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.config }} ${{ matrix.configure }}
+
+      - name: Build
+        run: cmake --build build --config ${{ matrix.config }} --parallel 4
+
+      - name: Test
+        run: ctest --test-dir build -C ${{ matrix.config }} --output-on-failure --parallel 4
